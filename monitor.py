@@ -13,6 +13,11 @@ Records are keyed on (date, revision): a day NSE republishes with corrections
 is re-measured with `--force`, appending a new revision rather than editing the
 original. The history is append-only, so a reader takes the highest revision.
 
+Run without a date, it checks every weekday of the last LOOKBACK_DAYS that has
+no record yet, not just today. GitHub starts scheduled runs hours late, often
+after midnight UTC, and a run that only asked for "today" then skipped the day
+it was meant to measure and reported a holiday.
+
 Exit codes:
     0   healthy, or nothing published (holiday), or already recorded
     1   a check failed -- the workflow opens an issue
@@ -34,6 +39,7 @@ from nse_warehouse.fetch import Downloader
 METRICS = Path("metrics.jsonl")
 DATA = Path("data")
 
+LOOKBACK_DAYS = 45      # how far back a dateless run looks for unrecorded weekdays
 WINDOW = 60             # trailing records used as the baseline
 BREADTH_FLOOR = 0.5     # symbol count under this fraction of the median = truncated file
 NULL_CLOSE_CEILING = 0.01
@@ -106,41 +112,20 @@ def _history(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
-def _default_day() -> date:
-    """Today if it is a weekday, else the most recent Friday."""
-    day = date.today()
-    while day.weekday() > 4:
-        day -= timedelta(days=1)
-    return day
+def _pending_days(history: list[dict], today: date) -> list[date]:
+    """Weekdays up to today with no record, oldest first.
+
+    Holidays never get a record, so they are asked for again until they leave
+    the window. That is a handful of 404s per run, and it means a day is only
+    given up on after weeks of NSE having nothing for it.
+    """
+    recorded = {h["date"] for h in history}
+    days = (today - timedelta(days=n) for n in range(LOOKBACK_DAYS, -1, -1))
+    return [d for d in days if d.weekday() < 5 and d.isoformat() not in recorded]
 
 
-def main(argv: list[str] | None = None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
-    force = "--force" in argv
-    argv = [a for a in argv if a != "--force"]
-    try:
-        day = date.fromisoformat(argv[0]) if argv else _default_day()
-    except ValueError:
-        # Bad input is not a data-quality failure. Exiting 2 keeps it out of the
-        # issue tracker and lands it in the workflow's unexpected-exit guard.
-        print(f"usage: monitor.py [YYYY-MM-DD] [--force]  (got {argv[0]!r})")
-        return 2
-
-    history = _history(METRICS)
-    prior = [h for h in history if h["date"] == day.isoformat()]
-    if prior and not force:
-        # A retry run after a failure lands here, which is what stops the second
-        # cron of the day from filing a duplicate issue. Use --force to re-measure
-        # a day NSE has since republished with corrections.
-        print(f"{day}: already recorded (--force to re-measure)")
-        return 0
-
-    downloader = Downloader(DATA)
-    if force:
-        # A corrected republish has to be re-downloaded; fetch_day returns the
-        # cached ZIP otherwise and would just re-measure the stale file.
-        downloader.path_for(day).unlink(missing_ok=True)
-
+def _check_day(downloader: Downloader, day: date, history: list[dict]) -> int:
+    """Measure and record one day. Appends the record to history as well."""
     try:
         path = downloader.fetch_day(day)
     except Exception as exc:  # network refusal, rate limit, exhausted retries
@@ -148,24 +133,71 @@ def main(argv: list[str] | None = None) -> int:
         return EX_TEMPFAIL
 
     if path is None:
-        print(f"{day}: nothing published (holiday)")
+        print(f"{day}: nothing published (holiday, or not out yet)")
         return 0
 
     record = measure(day, read_zip(path))
-    record["revision"] = len(prior)
-    # Earlier revisions of today are not baseline history for today.
-    failures = compare(record, [h for h in history if h["date"] < day.isoformat()])
+    record["revision"] = sum(h["date"] == day.isoformat() for h in history)
+    # Only earlier days are baseline. Sorted because a day recorded late sits
+    # after newer ones in the file.
+    earlier = sorted(
+        (h for h in history if h["date"] < day.isoformat()), key=lambda h: h["date"]
+    )
+    failures = compare(record, earlier)
     record["failures"] = failures
 
     # Written before the failure is reported, so a failing check still leaves a
     # committed record of itself. The metrics and the alert are independent.
     with METRICS.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(record) + "\n")
+    history.append(record)
 
     print(json.dumps(record, indent=2))
     for failure in failures:
-        print(f"FAIL: {failure}")
+        print(f"FAIL: {day}: {failure}")
     return 1 if failures else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    force = "--force" in argv
+    argv = [a for a in argv if a != "--force"]
+    try:
+        requested = date.fromisoformat(argv[0]) if argv else None
+    except ValueError:
+        # Bad input is not a data-quality failure. Exiting 2 keeps it out of the
+        # issue tracker and lands it in the workflow's unexpected-exit guard.
+        print(f"usage: monitor.py [YYYY-MM-DD] [--force]  (got {argv[0]!r})")
+        return 2
+    if force and requested is None:
+        print("usage: --force needs a date: monitor.py YYYY-MM-DD --force")
+        return 2
+
+    history = _history(METRICS)
+    if requested is None:
+        days = _pending_days(history, date.today())
+        if not days:
+            print("nothing to do: every recent weekday is already recorded")
+            return 0
+    elif not force and any(h["date"] == requested.isoformat() for h in history):
+        # Use --force to re-measure a day NSE has since republished.
+        print(f"{requested}: already recorded (--force to re-measure)")
+        return 0
+    else:
+        days = [requested]
+
+    downloader = Downloader(DATA)
+    if force:
+        # A corrected republish has to be re-downloaded; fetch_day returns the
+        # cached ZIP otherwise and would just re-measure the stale file.
+        downloader.path_for(requested).unlink(missing_ok=True)
+
+    codes = [_check_day(downloader, day, history) for day in days]
+    # A failed check outranks an outage: it is recorded, so no later run would
+    # report it, whereas an unavailable day stays pending and is retried.
+    if 1 in codes:
+        return 1
+    return EX_TEMPFAIL if EX_TEMPFAIL in codes else 0
 
 
 if __name__ == "__main__":

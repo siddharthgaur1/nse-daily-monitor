@@ -1,10 +1,13 @@
 """One runnable check: python test_monitor.py"""
 
+import json
+import tempfile
+from datetime import date
+from pathlib import Path
 from types import SimpleNamespace
 
 import monitor
-from monitor import _ohlc_broken, compare, measure
-from datetime import date
+from monitor import _ohlc_broken, _pending_days, compare, measure
 
 
 def bar(**kw):
@@ -62,6 +65,58 @@ def test_exit_codes():
         monitor.Downloader = original
 
     assert monitor.main(["notadate"]) == 2
+    assert monitor.main(["--force"]) == 2
+
+
+def test_late_run_records_the_day_it_missed():
+    """Monday's run starting on Tuesday morning must still record Monday."""
+    class Tuesday(date):
+        @classmethod
+        def today(cls):
+            return date(2026, 12, 8)
+
+    class Archive:
+        down = set()
+
+        def __init__(self, root):
+            pass
+
+        def fetch_day(self, day):
+            if day in self.down:
+                raise RuntimeError("connection reset by peer")
+            return None if day == date(2026, 12, 8) else "zip"   # Tuesday is not out yet
+
+    pending = _pending_days([{"date": "2026-12-04"}], date(2026, 12, 8))
+    assert pending[-2:] == [date(2026, 12, 7), date(2026, 12, 8)]
+    assert date(2026, 12, 4) not in pending and all(d.weekday() < 5 for d in pending)
+
+    saved = {k: getattr(monitor, k) for k in ("date", "Downloader", "read_zip", "METRICS", "LOOKBACK_DAYS")}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "metrics.jsonl"
+        path.write_text(json.dumps({"date": "2026-12-04", "symbols": 1}) + "\n")
+        broken = {"on": False}
+        try:
+            monitor.date, monitor.Downloader, monitor.METRICS = Tuesday, Archive, path
+            monitor.LOOKBACK_DAYS = 6
+            monitor.read_zip = lambda _: [bar(high=90.0) if broken["on"] else bar()]
+
+            def dates():
+                return [json.loads(line)["date"] for line in path.read_text().splitlines()]
+
+            # One day unreachable: the rest are recorded and it stays pending.
+            Archive.down = {date(2026, 12, 3)}
+            assert monitor.main([]) == 75
+            assert dates() == ["2026-12-04", "2026-12-02", "2026-12-07"]
+
+            # Next run picks it up; a failed check is reported once, not twice.
+            Archive.down, broken["on"] = set(), True
+            assert monitor.main([]) == 1
+            assert dates()[-1] == "2026-12-03"
+            assert monitor.main([]) == 0
+            assert len(dates()) == 4
+        finally:
+            for key, value in saved.items():
+                setattr(monitor, key, value)
 
 
 if __name__ == "__main__":

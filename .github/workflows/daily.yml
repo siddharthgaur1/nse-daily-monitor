@@ -5,7 +5,8 @@ on:
     # UTC. NSE publishes the UDiFF bhavcopy in the IST evening; these are 19:30
     # and 22:30 IST. The second is a genuine retry window, not a duplicate:
     # free-tier cron is late or dropped often enough that one fixed time loses
-    # days. Verify against actual publication time and tighten if 19:30 is early.
+    # days. Runs also start hours late, sometimes after midnight UTC, so
+    # monitor.py checks every recent weekday without a record, not just today.
     - cron: "0 14 * * 1-5"
     - cron: "0 17 * * 1-5"
   workflow_dispatch:
@@ -62,7 +63,9 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # Surface staleness on the landing page: a dead cron is otherwise
           # only visible to someone who thinks to diff the metrics file.
-          last=$(tail -n 1 metrics.jsonl | python -c "import json,sys; print(json.loads(sys.stdin.read())['date'])")
+          # The newest date, not the last line: a day recorded late is
+          # appended after newer ones.
+          last=$(python -c "import json; print(max(json.loads(l)['date'] for l in open('metrics.jsonl')))")
           sed -i "s|^\*\*Last record:\*\* .*|**Last record:** $last · [run history](../../actions)|" README.md
           git add metrics.jsonl README.md
           if git diff --staged --quiet; then
