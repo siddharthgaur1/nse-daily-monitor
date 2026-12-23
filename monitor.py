@@ -18,6 +18,9 @@ no record yet, not just today. GitHub starts scheduled runs hours late, often
 after midnight UTC, and a run that only asked for "today" then skipped the day
 it was meant to measure and reported a holiday.
 
+`--gaps` fetches nothing. It prints each weekday that should have a record by now
+and does not, so the workflow can open an issue for it.
+
 Exit codes:
     0   healthy, or nothing published (holiday), or already recorded
     1   a check failed -- the workflow opens an issue
@@ -38,8 +41,10 @@ from nse_warehouse.fetch import Downloader
 
 METRICS = Path("metrics.jsonl")
 DATA = Path("data")
+HOLIDAYS = Path("nse_holidays.txt")
 
 LOOKBACK_DAYS = 45      # how far back a dateless run looks for unrecorded weekdays
+GAP_AFTER_DAYS = 3      # days a weekday may go unrecorded before it counts as lost
 WINDOW = 60             # trailing records used as the baseline
 BREADTH_FLOOR = 0.5     # symbol count under this fraction of the median = truncated file
 NULL_CLOSE_CEILING = 0.01
@@ -124,6 +129,31 @@ def _pending_days(history: list[dict], today: date) -> list[date]:
     return [d for d in days if d.weekday() < 5 and d.isoformat() not in recorded]
 
 
+def _holidays(path: Path) -> set[str]:
+    lines = (line.strip() for line in path.read_text(encoding="utf-8").splitlines())
+    # fromisoformat so that a typo stops the run instead of hiding a lost day.
+    return {
+        date.fromisoformat(line.split()[0]).isoformat()
+        for line in lines
+        if line and not line.startswith("#")
+    }
+
+
+def _gaps(history: list[dict], holidays: set[str], today: date) -> list[date]:
+    """Weekdays that are neither recorded nor holidays and are at least GAP_AFTER_DAYS old.
+
+    Counts from the first record, not from LOOKBACK_DAYS ago: a day that leaves
+    the retry window is still lost, and must not look recovered.
+    """
+    if not history:
+        return []
+    known = {h["date"] for h in history} | holidays
+    first = date.fromisoformat(min(h["date"] for h in history))
+    span = (today - timedelta(days=GAP_AFTER_DAYS) - first).days
+    days = (first + timedelta(days=n) for n in range(span + 1))
+    return [d for d in days if d.weekday() < 5 and d.isoformat() not in known]
+
+
 def _check_day(downloader: Downloader, day: date, history: list[dict]) -> int:
     """Measure and record one day. Appends the record to history as well."""
     try:
@@ -160,6 +190,10 @@ def _check_day(downloader: Downloader, day: date, history: list[dict]) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv == ["--gaps"]:
+        for day in _gaps(_history(METRICS), _holidays(HOLIDAYS), date.today()):
+            print(f"{day} {day:%a}")
+        return 0
     force = "--force" in argv
     argv = [a for a in argv if a != "--force"]
     try:
@@ -167,7 +201,7 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError:
         # Bad input is not a data-quality failure. Exiting 2 keeps it out of the
         # issue tracker and lands it in the workflow's unexpected-exit guard.
-        print(f"usage: monitor.py [YYYY-MM-DD] [--force]  (got {argv[0]!r})")
+        print(f"usage: monitor.py [YYYY-MM-DD] [--force] | --gaps  (got {argv[0]!r})")
         return 2
     if force and requested is None:
         print("usage: --force needs a date: monitor.py YYYY-MM-DD --force")

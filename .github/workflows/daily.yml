@@ -97,6 +97,37 @@ jobs:
             gh issue create --title "Data quality check failed" --label data-quality --body-file run.log
           fi
 
+      # One open issue at a time. It is edited only when the list changes, so a
+      # day that stays lost does not send a notification twice a day.
+      - name: Report lost days
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gaps=$(python monitor.py --gaps)
+          gh label create missing-day --color D93F0B --description "Trading day with no record" --force
+          existing=$(gh issue list --label missing-day --state open --json number --jq '.[0].number // empty')
+          if [ -z "$gaps" ]; then
+            if [ -n "$existing" ]; then
+              gh issue close "$existing" --comment "Every trading day has a record again."
+            fi
+            exit 0
+          fi
+          {
+            echo "These weekdays have no record in \`metrics.jsonl\`, are at least three days old, and are not in \`nse_holidays.txt\`:"
+            echo
+            sed 's/^/- /' <<< "$gaps"
+            echo
+            echo "Each run retries days up to 45 days old. For an older day, run \`python monitor.py YYYY-MM-DD\` and commit the result. If the market was closed, add the date to \`nse_holidays.txt\`. This issue closes itself once nothing is missing."
+          } > gaps.md
+          if [ -z "$existing" ]; then
+            gh issue create --title "Trading days missing from the record" --label missing-day --body-file gaps.md
+          elif [ "$(gh issue view "$existing" --json body --jq .body)" != "$(cat gaps.md)" ]; then
+            gh issue edit "$existing" --body-file gaps.md
+            gh issue comment "$existing" --body "The list of missing days changed. It is now: $(paste -sd, - <<< "$gaps")"
+          fi
+
       - name: Fail the job on a failed check
         if: steps.run.outputs.code == '1'
         run: exit 1

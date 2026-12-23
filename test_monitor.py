@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import monitor
-from monitor import _ohlc_broken, _pending_days, compare, measure
+from monitor import _gaps, _holidays, _ohlc_broken, _pending_days, compare, measure
 
 
 def bar(**kw):
@@ -117,6 +117,25 @@ def test_late_run_records_the_day_it_missed():
         finally:
             for key, value in saved.items():
                 setattr(monitor, key, value)
+
+
+def test_gaps():
+    """Only a day that should have a record by now is reported, and it stays reported."""
+    history = [{"date": d} for d in ("2026-12-01", "2026-12-04", "2026-12-08")]
+    holidays = {"2026-12-02"}
+    # Thursday the 3rd is lost. Monday the 7th is still within three days.
+    assert _gaps(history, holidays, date(2026, 12, 9)) == [date(2026, 12, 3)]
+    assert _gaps(history, holidays, date(2026, 12, 10)) == [date(2026, 12, 3), date(2026, 12, 7)]
+    # Months later it has left the retry window but is still lost.
+    assert _gaps(history, holidays, date(2027, 6, 1))[0] == date(2026, 12, 3)
+    assert _gaps([], holidays, date(2026, 12, 9)) == []
+
+
+def test_holiday_file():
+    """Every date parses and is a weekday, and none is a day NSE published for."""
+    holidays = _holidays(monitor.HOLIDAYS)
+    assert holidays and all(date.fromisoformat(d).weekday() < 5 for d in holidays)
+    assert not holidays & {h["date"] for h in monitor._history(monitor.METRICS)}
 
 
 if __name__ == "__main__":

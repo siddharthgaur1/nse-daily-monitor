@@ -55,6 +55,16 @@ appended after newer ones: sort by date before reading `metrics.jsonl` as a
 series. Holidays have no record, so they are re-requested until they leave the
 window.
 
+## Lost days
+
+A trading day still without a record after three days opens an issue labelled
+`missing-day`, which lists every lost day and closes itself once none is left.
+Holidays come from [`nse_holidays.txt`](nse_holidays.txt), which needs NSE's new
+list once a year. An unlisted holiday opens an issue that adding the date closes.
+
+This check runs inside the daily workflow, so it cannot report that the schedule
+itself has stopped.
+
 ## Revisions
 
 Records are keyed on `(date, revision)`. If NSE republishes a corrected
@@ -101,5 +111,6 @@ pip install "nse-warehouse @ git+https://github.com/siddharthgaur1/nse-warehouse
 python monitor.py            # every recent weekday not yet recorded
 python monitor.py 2026-08-18 # a specific day
 python monitor.py 2026-08-18 --force  # re-measure a corrected republish
+python monitor.py --gaps     # trading days with no record; fetches nothing
 python test_monitor.py       # offline; builds its fixtures in-process
 ```

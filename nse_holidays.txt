@@ -1,0 +1,22 @@
+# Weekdays NSE equity trading is closed. monitor.py --gaps reads this to tell a
+# holiday from a day that was lost. Add a date here when NSE announces a closure.
+#
+# 2026-09-14 to 2026-11-24 match weekdays this monitor found nothing for.
+# 2027 comes from published calendars, not read from the NSE circular itself.
+# Holi (22 or 23 March) and Muharram (15 or 16 June) are left out because those
+# calendars disagree: check the circular and add them. A missing holiday opens a
+# harmless issue; a wrong one would hide a lost day.
+2026-09-14 Ganesh Chaturthi
+2026-10-02 Gandhi Jayanti
+2026-10-20 Dussehra
+2026-11-10 Diwali Balipratipada
+2026-11-24 Guru Nanak Jayanti
+2026-12-25 Christmas
+2027-01-26 Republic Day
+2027-03-10 Id-ul-Fitr
+2027-03-26 Good Friday
+2027-04-14 Dr. Ambedkar Jayanti
+2027-04-15 Ram Navami
+2027-04-19 Mahavir Jayanti
+2027-05-17 Bakri Id
+2027-10-29 Diwali Laxmi Pujan
