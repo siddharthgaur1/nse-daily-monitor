@@ -1,0 +1,24 @@
+# Weekdays NSE equity trading is closed. monitor.py --gaps reads this to tell a
+# holiday from a day that was lost. Add a date here when NSE announces a closure.
+#
+# 2026: circular NSE/FAOP/71777. 2027: circular NSE/CMTR/78111 of 2026-12-22.
+# https://nsearchives.nseindia.com/content/circulars/CMTR78111.pdf
+# 2027-10-29 (Diwali Laxmi Pujan) is a holiday with an evening Muhurat session, so
+# a file is expected and the date is left out on purpose.
+# When unsure, leave a date out: a missing holiday opens a harmless issue, a wrong
+# one would hide a lost day.
+2026-09-14 Ganesh Chaturthi
+2026-10-02 Gandhi Jayanti
+2026-10-20 Dussehra
+2026-11-10 Diwali Balipratipada
+2026-11-24 Guru Nanak Jayanti
+2026-12-25 Christmas
+2027-01-26 Republic Day
+2027-03-10 Id-ul-Fitr
+2027-03-22 Holi
+2027-03-26 Good Friday
+2027-04-14 Dr. Ambedkar Jayanti
+2027-04-15 Ram Navami
+2027-04-19 Mahavir Jayanti
+2027-05-17 Bakri Id
+2027-06-16 Muharram

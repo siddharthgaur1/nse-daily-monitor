@@ -13,9 +13,10 @@ That date is rewritten by the pipeline itself on every commit. A dead schedule
 is silent by construction, so if this is more than a few days stale the cron has
 stopped and nothing will have said so.
 
-Every weekday it fetches the day's file through
+Every weekday it fetches the file for each recent day it has no record of yet,
+normally just that day's, through
 [nse-warehouse](https://github.com/siddharthgaur1/nse-warehouse), measures it,
-compares the measurements against the trailing sixty days of its own history,
+compares the measurements against the trailing sixty records of its own history,
 and appends a record to `metrics.jsonl`. When a check fails it opens an issue
 against this repository with the failing assertion.
 
@@ -40,6 +41,29 @@ nse-warehouse, not an oversight.
 Holidays are not failures: NSE returns 404 and the run exits clean. A network
 refusal exits 75 and the second cron of the day retries rather than filing a
 false alarm.
+
+## Late runs
+
+GitHub starts scheduled runs hours late, sometimes after midnight UTC. Until
+2026-12-23 the monitor asked only for "today", so such a run asked for a day that
+had not traded yet, got a 404, and logged a holiday. Eight weekdays between
+2026-11-23 and 2026-12-14 went unrecorded that way while every run stayed green.
+
+A run now checks every weekday of the last 45 days that has no record, so a late,
+dropped or refused run is made up by the next one. Days recorded late are
+appended after newer ones: sort by date before reading `metrics.jsonl` as a
+series. Holidays have no record, so they are re-requested until they leave the
+window.
+
+## Lost days
+
+A trading day still without a record after three days opens an issue labelled
+`missing-day`, which lists every lost day and closes itself once none is left.
+Holidays come from [`nse_holidays.txt`](nse_holidays.txt), which needs NSE's new
+list once a year. An unlisted holiday opens an issue that adding the date closes.
+
+This check runs inside the daily workflow, so it cannot report that the schedule
+itself has stopped.
 
 ## Revisions
 
@@ -84,8 +108,9 @@ improved by attributing machine output to a person.
 
 ```
 pip install "nse-warehouse @ git+https://github.com/siddharthgaur1/nse-warehouse"
-python monitor.py            # most recent weekday
+python monitor.py            # every recent weekday not yet recorded
 python monitor.py 2026-08-18 # a specific day
 python monitor.py 2026-08-18 --force  # re-measure a corrected republish
+python monitor.py --gaps     # trading days with no record; fetches nothing
 python test_monitor.py       # offline; builds its fixtures in-process
 ```
