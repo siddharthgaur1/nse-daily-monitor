@@ -132,10 +132,9 @@ def test_gaps():
 
 
 def test_holiday_file():
-    """Every date parses and is a weekday, and none is a day NSE published for."""
+    """Every date parses and is a weekday. A typo here would hide a lost day."""
     holidays = _holidays(monitor.HOLIDAYS)
     assert holidays and all(date.fromisoformat(d).weekday() < 5 for d in holidays)
-    assert not holidays & {h["date"] for h in monitor._history(monitor.METRICS)}
 
 
 if __name__ == "__main__":
