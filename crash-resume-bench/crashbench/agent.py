@@ -24,6 +24,7 @@ class Session:
     world: World
     crash: CrashPlan
     key_mode: str = "none"
+    save_latency_ms: float = 0.0  # stands in for a database across a network
 
     def __post_init__(self) -> None:
         if self.key_mode not in KEY_MODES:

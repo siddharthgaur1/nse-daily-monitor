@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Annotated
 
@@ -15,11 +16,13 @@ from ..agent import FINAL, Session
 
 
 def watch_saver(saver: SqliteSaver, session: Session) -> SqliteSaver:
-    """Report to the session after the saver commits, without changing what it does."""
+    """Report to the session after the saver commits, and slow each save if asked to."""
     for name in ("put_writes", "put"):
         original = getattr(saver, name)
 
         def wrapped(config, payload, *args, _original=original, **kwargs):
+            if session.save_latency_ms:
+                time.sleep(session.save_latency_ms / 1000)
             out = _original(config, payload, *args, **kwargs)
             session.saved(payload)
             return out

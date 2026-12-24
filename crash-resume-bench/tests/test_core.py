@@ -50,7 +50,10 @@ def test_model_script_is_fixed_but_call_ids_are_fresh(world):
 
 
 def test_key_modes(world):
-    keys = [Session("r", world, CrashPlan(), m).key("charge_card", "call_1") for m in ("none", "call_id", "business")]
+    keys = [
+        Session("r", world, CrashPlan(), m).key("charge_card", "call_1")
+        for m in ("none", "call_id", "business")
+    ]
     assert keys == [None, "call_1", "r:charge_card"]
 
 
@@ -88,5 +91,12 @@ def test_readme_tables_match_the_saved_results():
     readme = (root / "README.md").read_text()
     main = json.loads((root / "results/main.json").read_text())["trials"]
     delay = json.loads((root / "results/delay.json").read_text())["trials"]
-    for table in (report.main_table(main), report.keys_table(main), report.delay_table(delay)):
+    slow = json.loads((root / "results/delay-slow-store.json").read_text())["trials"]
+    tables = (
+        report.main_table(main),
+        report.keys_table(main),
+        report.delay_table(delay),
+        report.delay_table(slow),
+    )
+    for table in tables:
         assert table in readme

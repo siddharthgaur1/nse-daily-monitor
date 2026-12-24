@@ -39,7 +39,7 @@ def environment() -> dict:
 
 def collect(args: argparse.Namespace) -> int:
     cells = itertools.product(args.adapters, args.points, args.keys, args.delays_ms, range(args.trials))
-    jobs = [(a, p, k, d) for a, p, k, d, _ in cells]
+    jobs = [(a, p, k, d, args.save_latency_ms) for a, p, k, d, _ in cells]
     random.Random(0).shuffle(jobs)  # so a noisy minute does not land on one cell
     results = []
     with ThreadPoolExecutor(args.jobs) as pool:
@@ -49,10 +49,10 @@ def collect(args: argparse.Namespace) -> int:
                 print(f"{i}/{len(jobs)}", file=sys.stderr, flush=True)
     results.sort(key=lambda r: (r["adapter"], r["point"], r["keys"], r["delay_ms"]))
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    env = environment() | {"jobs": args.jobs}
+    data = {"environment": environment() | {"jobs": args.jobs}, "trials": results}
     rows = ",\n".join(json.dumps(r) for r in results)
-    args.out.write_text(f'{{"environment": {json.dumps(env)},\n"trials": [\n{rows}\n]}}\n')
-    print(report.main_table(results, args.keys[0]))
+    args.out.write_text(f'{{"environment": {json.dumps(data["environment"])},\n"trials": [\n{rows}\n]}}\n')
+    print(report.render(data))
     return 0
 
 
@@ -64,6 +64,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--points", nargs="+", choices=POINTS, default=list(POINTS))
     r.add_argument("--keys", nargs="+", choices=KEY_MODES, default=["none"])
     r.add_argument("--delays-ms", nargs="+", type=float, default=[0.0])
+    r.add_argument("--save-latency-ms", type=float, default=0.0, help="LangGraph adapters only")
     r.add_argument("--trials", type=int, default=5)
     r.add_argument("--jobs", type=int, default=1)
     r.add_argument("--out", type=Path, default=Path("results/local.json"))

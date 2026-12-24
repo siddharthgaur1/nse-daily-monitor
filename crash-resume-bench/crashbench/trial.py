@@ -27,6 +27,7 @@ class Result:
     lost: int  # actions that never happened although the run reported success
     model_calls: int
     error: str = ""
+    save_latency_ms: float = 0.0
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -44,16 +45,25 @@ def _worker(adapter: str, state: Path, keys: str, extra: list[str]) -> subproces
     return subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_S)
 
 
-def run_trial(adapter: str, point: str | None, keys: str = "none", delay_ms: float = 0.0) -> Result:
+def run_trial(
+    adapter: str,
+    point: str | None,
+    keys: str = "none",
+    delay_ms: float = 0.0,
+    save_latency_ms: float = 0.0,
+) -> Result:
+    if save_latency_ms and not adapter.startswith("langgraph"):
+        raise ValueError("save latency is only implemented for the LangGraph adapters")
     with tempfile.TemporaryDirectory(prefix="crashbench-") as tmp:
         state = Path(tmp)
+        slow = ["--save-latency-ms", str(save_latency_ms)]
         extra = ["--crash-at", point, "--delay-ms", str(delay_ms)] if point else []
-        last = _worker(adapter, state, keys, extra)
+        last = _worker(adapter, state, keys, extra + slow)
         crashed = last.returncode == -signal.SIGKILL
         if not crashed and last.returncode != 0:
             raise RuntimeError(f"{adapter} failed before the planned crash:\n{last.stderr[-3000:]}")
         if crashed:
-            last = _worker(adapter, state, keys, [])
+            last = _worker(adapter, state, keys, slow)
         answer = state / "answer"
         completed = last.returncode == 0 and answer.exists() and answer.read_text() == FINAL
         world = World(state / "world.sqlite")
@@ -61,4 +71,5 @@ def run_trial(adapter: str, point: str | None, keys: str = "none", delay_ms: flo
         return Result(
             adapter, point, keys, delay_ms, crashed, completed, duplicated, lost,
             world.model_calls(), "" if completed else last.stderr[-1500:],
+            save_latency_ms,
         )  # fmt: skip

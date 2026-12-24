@@ -20,12 +20,14 @@ def main() -> None:
     p.add_argument("--keys", choices=KEY_MODES, default="none")
     p.add_argument("--crash-at", choices=POINTS)
     p.add_argument("--delay-ms", type=float, default=0.0)
+    p.add_argument("--save-latency-ms", type=float, default=0.0)
     a = p.parse_args()
     session = Session(
         run_id="trip-1",
         world=World(a.dir / "world.sqlite"),
         crash=CrashPlan(a.crash_at, delay_ms=a.delay_ms),
         key_mode=a.keys,
+        save_latency_ms=a.save_latency_ms,
     )
     answer = load(a.adapter)(session, a.dir)
     (a.dir / "answer").write_text(answer)
