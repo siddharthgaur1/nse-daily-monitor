@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "crash-resume-bench"
+version = "0.1.0"
+description = "Kill an AI agent mid-run, resume it, and count the side effects it repeats or loses."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+langgraph = ["langgraph==1.3.6", "langgraph-checkpoint-sqlite==3.2.0"]
+pydantic-ai = ["pydantic-ai-slim==2.84.0", "dbos==3.9.0"]
+burr = ["burr==0.42.0"]
+all = ["crash-resume-bench[langgraph,pydantic-ai,burr]"]
+dev = ["pytest", "ruff", "matplotlib"]
+
+[project.scripts]
+crashbench = "crashbench.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["crashbench"]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
